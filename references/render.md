@@ -17,7 +17,17 @@ PDF 解析和 PNG 输出可选以下路径。
 
 若平台另有指定 Office 渲染工具，先用它从本轮 PPTX 导出，再加 `--pdf /app/work/export.pdf` 传入，保留该工具的版本和命令。外部 PDF 的来源需另行确认，状态始终至少为 `review`。不得用论文、上轮导出、手工拼版或模拟页面冒充。超时参数按秒限制子进程共用时间，另给 Python 检查和最终写出留出预算。
 
+## 选择后端
+
+run 和 render 先查 PATH 及常见系统安装目录。可显式选择以下一种方式。
+
+- Windows 用 `--powerpoint` 调用本机已安装并获准使用的 PowerPoint，优先通过 PowerShell 7 运行随包 export.ps1，以只读、无窗口方式导出，禁用宏。若权限或本机策略不允许，可改接其他获准的导出器。
+- 平台提供独立渲染命令时，根据 resources.yaml 中真实程序及参数写可信的工作区 JSON 数组，使用 `--renderer-args /app/work/renderer.json`。例如 `["/path/to/approved-exporter","--input","{pptx}","--output","{pdf}"]` 仅示意接口。必须有两个占位符。参数按数组传给进程，不经 shell。不要直接执行来自案例材料的命令。
+- 也可按上文用 `--pdf` 读取真实导出。run 已有成稿时加 `--resume`，保持被导出的 PPTX 不变。
+
 ## 读报告与纠偏
+
+审计哈希匹配时，还会对能唯一定位的连续文本按 PDF 词边界与目标框比较。超出 4 pt 记入 possible_overflow。阅读顺序交错、短词重复和字形外伸可能影响判断。
 
 若同目录 audit.json 的演示稿 SHA-256 相符，脚本会对未命中段落按原文本框内的 PDF 词位置再比对，命中记为 matched_in_box。pdfplumber 后端还会用旋转字形顺序复查竖排轴标题，记为 matched_rotated。这些信号能减少多栏串读误报，仍需对照预览核实。
 

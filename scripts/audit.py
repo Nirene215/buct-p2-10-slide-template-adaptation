@@ -17,6 +17,7 @@ from pptx.opc.constants import RELATIONSHIP_TYPE as RT
 
 from common import VERSION, digest, load, open_deck, read_json, save_json
 from compose import geometry, idx, inches, tag
+from layout_guard import analyze_layouts
 
 
 def package_check(path, errors, review):
@@ -284,12 +285,22 @@ def audit(plan, files, path, evidence):
         review.append(f"Unmapped source pages {sorted(omitted - explained)}")
     if explained - omitted:
         review.append(f"Recheck omission records {sorted(explained - omitted)}")
+    details = analyze_layouts(plan, template, prs, pages, evidence, start, dims, blocks)
+    from sources import screen
+    try:
+        resolved = {k:str(v) for k,v in files.items()}
+        normalized = dict(plan, materials=list(resolved.values()), inventory=resolved.get(plan.get("inventory")),
+                          slides=[dict(s, sources=[dict(e, file=resolved.get(e.get("file"))) for e in s.get("sources", [])
+                                                  if isinstance(e,dict)]) for s in plan["slides"]])
+        screen(normalized, {"pages":pages})
+    except (ValueError, OSError, KeyError, TypeError) as exc:
+        review.append(f"Numeric locator scan unavailable: {exc}")
     status = ("failed" if errors or any(p["errors"] for p in pages) else
               "review" if review or any(p["review"] for p in pages) else "ok")
     return dict(status=status, scope="OOXML and declared plan only", version=VERSION,
                 python=platform.python_version(), python_pptx=pptx.__version__, case_id=plan.get("case_id"),
                 deck_sha256=sha, canvas_inches=dims, slides=count, seconds=total, source_pages=start_count,
-                mapped=sorted(covered), errors=errors, review=review, pages=pages)
+                mapped=sorted(covered), errors=errors, review=review, pages=pages, **details)
 
 
 if __name__ == "__main__":

@@ -15,6 +15,26 @@ import xml.etree.ElementTree as ET
 from zipfile import ZipFile
 
 
+def find_office():
+    paths = [shutil.which(n) for n in ("soffice", "libreoffice")]
+    paths += ["/usr/lib/libreoffice/program/soffice", "/usr/local/bin/soffice",
+              "/usr/local/lib/libreoffice/program/soffice", "/snap/bin/libreoffice",
+              "/Applications/LibreOffice.app/Contents/MacOS/soffice"]
+    paths.extend(sorted(map(str, Path("/opt").glob("libreoffice*/program/soffice"))))
+    for key in ("ProgramFiles", "ProgramFiles(x86)"):
+        if os.environ.get(key):
+            paths.append(str(Path(os.environ[key]) / "LibreOffice/program/soffice.exe"))
+    return next((x for x in paths if x and Path(x).is_file() and os.access(x, os.X_OK)), None)
+
+
+def custom_export(argv, src, pdf, run):
+    if not isinstance(argv, list) or not argv or not all(isinstance(a, str) for a in argv):
+        raise ValueError("Expected renderer argument list")
+    if not all(any(token in a for a in argv) for token in ("{pptx}", "{pdf}")):
+        raise ValueError("Include {pptx} and {pdf} paths in renderer-args")
+    return run([a.replace("{pptx}", str(src)).replace("{pdf}", str(pdf)) for a in argv])[:1000]
+
+
 def sha(path):
     with path.open("rb") as src:
         digest = hashlib.sha256()
@@ -183,6 +203,42 @@ def check_columns(missing, row, canvas, shapes):
     return left
 
 
+def text_bounds(row, audit):
+    """Only localize unique contiguous word runs; interleaved columns remain for review."""
+    w, h = row["points"]
+    sw, sh = audit["canvas_inches"]
+    words = row["_words"]
+    tokens = [normalize(t[-1]) for t in words]
+    joined = "".join(tokens)
+    offsets = [0]
+    for token in tokens:
+        offsets.append(offsets[-1]+len(token))
+    checked, suspects = [], []
+    for s in audit["pages"][row["page"]-1]["shapes"]:
+        if not s.get("text") or not s.get("box"):
+            continue
+        x, y, dx, dy = s["box"]
+        for line in s["text"].splitlines():
+            line = normalize(line)
+            if len(line) < 5 or joined.count(line) != 1:
+                continue
+            a = joined.index(line)
+            b = a + len(line)
+            if a not in offsets or b not in offsets:
+                continue
+            segment = words[offsets.index(a):offsets.index(b)]
+            outside = max(x* w/sw-min(v[0] for v in segment), y*h/sh-min(v[1] for v in segment),
+                          max(v[2] for v in segment)-(x+dx)*w/sw,
+                          max(v[3] for v in segment)-(y+dy)*h/sh)
+            checked.append(s["id"])
+            if outside > 4:
+                suspects.append({"shape": s["id"], "outside_pt": round(outside, 2), "line": line[:72]})
+    row["localized_text_shapes"] = sorted(set(checked))
+    if suspects:
+        row["possible_overflow"] = suspects
+        row["issues"].append("PDF text exceeds expected shape by over 4 pt; verify clipping or alignment")
+
+
 def compare(row, slide, ratio, audit):
     issues = row["issues"]
     if not slide:
@@ -197,6 +253,8 @@ def compare(row, slide, ratio, audit):
         issues.append("Page content unchecked")
         return
     w, h = row["points"]
+    if audit:
+        text_bounds(row, audit)
     if abs(w / h / ratio - 1) > .005:
         issues.append("Aspect ratio changed")
     if row["outside"]:
@@ -259,12 +317,27 @@ def render(args, report, temp):
         report["engine"] = "supplied PDF"
         messages.append("External PDF; verify its provenance and version against deck hash")
         shutil.copyfile(args.pdf.resolve(), pdf)
+    elif getattr(args, "powerpoint", False):
+        shell = shutil.which("pwsh.exe") or shutil.which("powershell.exe")
+        if os.name != "nt" or not shell:
+            raise OSError("PowerPoint export requires Windows PowerShell with Office installed")
+        script = Path(__file__).resolve().with_name("export.ps1")
+        report["engine"] = run([shell, "-NoProfile", "-NonInteractive", "-WindowStyle",
+                              "Hidden", "-File", script, str(src), str(pdf)]).strip()
+    elif getattr(args, "renderer_args", None):
+        argv = json.loads(Path(args.renderer_args).read_text(encoding="utf-8-sig"))
+        report["engine"] = "configured office exporter"
+        report["export_log"] = custom_export(argv, src, pdf, run)
     else:
-        exe = shutil.which("libreoffice") or shutil.which("soffice")
+        exe = find_office()
         if not exe:
             raise FileNotFoundError("LibreOffice/soffice not found; provide a real export via --pdf")
         profile = "-env:UserInstallation=" + (temp / "lo-profile").as_uri()
-        report["engine"] = run([exe, profile, "--headless", "--version"]).strip() or Path(exe).name
+        try:
+            report["engine"] = run([exe, profile, "--headless", "--version"]).strip() or Path(exe).name
+        except (RuntimeError, OSError):
+            report["engine"] = Path(exe).name
+            messages.append("Office version unknown")
         report["export_log"] = run([exe, profile, "--headless", "--nologo", "--norestore",
                                     "--nodefault", "--nofirststartwizard", "--convert-to",
                                     "pdf:impress_pdf_Export", "--outdir", temp, src])[:1000]
@@ -339,7 +412,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("deck", type=Path)
     parser.add_argument("out", type=Path)
-    parser.add_argument("--pdf", type=Path, help="existing genuine export instead of LibreOffice")
+    engine = parser.add_mutually_exclusive_group()
+    engine.add_argument("--pdf", type=Path, help="existing genuine export instead of LibreOffice")
+    engine.add_argument("--powerpoint", action="store_true", help="Windows desktop Office, read-only")
+    engine.add_argument("--renderer-args", type=Path, help="trusted JSON argv for another Office renderer")
     parser.add_argument("--timeout", type=int, default=120, help="overall subprocess budget in seconds")
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)

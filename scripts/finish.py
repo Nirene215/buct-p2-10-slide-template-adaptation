@@ -5,51 +5,17 @@ import json
 from pathlib import Path
 import sys
 
-
-def unique(items):
-    obj = {}
-    for k, v in items:
-        if k in obj:
-            raise ValueError(f"Duplicate JSON key {k}")
-        obj[k] = v
-    return obj
-
-
-def strict(path):
-    def reject(s):
-        raise ValueError(f"Nonfinite JSON number {s}")
-    return json.loads(path.read_text(encoding="utf-8-sig"), object_pairs_hook=unique,
-                      parse_constant=reject)
-
-
-def names(spec):
-    if isinstance(spec, dict):
-        return list(spec)
-    if isinstance(spec, list):
-        return [s if isinstance(s, str) else s.get("name", s.get("key"))
-                for s in spec if isinstance(s, (dict, str))]
-    return []
+from contract import inspect_file, members, root_spec, strict, validate
 
 
 def fields(contract):
-    if isinstance(contract, list):
-        return names(contract)
-    if not isinstance(contract, dict):
-        return []
-    if isinstance(contract.get("properties"), dict):
-        return names(contract.get("required", [])) if contract.get("type") == "object" or (
-            "required" in contract) else list(contract["properties"])
-    if any(k in contract for k in ("required_fields", "fields", "required_keys")):
-        return [k for key in ("required_fields", "fields", "required_keys")
-                for k in names(contract.get(key, []))]
-    if isinstance(contract.get("required"), list):
-        return names(contract["required"])
-    return list(contract)
+    props, required = members(root_spec(contract))
+    return [k for k in props if k in required]
 
 
 def match(root, rel, expected, errors):
     p = (root / rel).resolve()
-    if not p.is_relative_to(root) or not p.is_file() or not expected:
+    if not p.is_relative_to(root) or not expected or inspect_file(root, rel):
         errors.append(f"Missing file or recorded hash: {rel}")
         return
     h = hashlib.sha256()
@@ -61,35 +27,34 @@ def match(root, rel, expected, errors):
 
 
 def verify(casefile, root):
+    root = Path(root).resolve()
     case, result = strict(casefile), strict(root / "result.json")
-    errors, review = [], []
-    if ("case_id" not in case or "case_id" not in result or result["case_id"] != case["case_id"]
-            or type(result["case_id"]) is not type(case["case_id"])):
-        errors.append("Check case_id against case.json")
+    errors, review = validate(case, root, result), []
     contract = case.get("output_contract")
-    keys = list(dict.fromkeys(fields(contract)))
-    if not keys or not all(isinstance(k, str) for k in keys):
-        review.append("Check original output_contract manually; fields not fully recognized")
-    for k in keys:
-        if k and k not in result:
-            errors.append(f"Missing potential output field {k!r}; verify against original contract")
-        elif k and result[k] in ("", None, [], {}):
-            review.append(f"Confirm empty value and explanation for {k}")
+    keys = fields(contract)
+    if not keys and not (isinstance(contract, dict) and (
+            "required_files" in contract or "properties" in contract)):
+        review.append("No structured fields recognized; check original contract manually")
+    if isinstance(result, dict):
+        for k in keys:
+            if k in result and result[k] in ("", None, [], {}):
+                review.append(f"Confirm empty value and explanation for {k}")
     if isinstance(contract, dict) and contract.get("type") == "object" and "properties" in contract:
-        omitted = set(contract["properties"]) - set(keys) - set(result)
-        if omitted:
-            review.append(f"Review optional fields against task instructions: {sorted(omitted)}")
         try:
             import jsonschema
-            # Never resolve references outside the supplied schema.
-            if any(name in json.dumps(contract) for name in ('"$ref"', '"$dynamicRef"', '"$recursiveRef"')):
-                review.append("Schema has references; check separately with local resources")
-            else:
+            # No automatic resolution of schema references or nonstandard path types.
+            encoded = json.dumps(contract)
+            if any(x in encoded for x in ('"$ref"', '"$dynamicRef"', '"$recursiveRef"')):
+                review.append("Schema includes references; verify them using local resources")
+            elif not any(x in encoded for x in ('"type": "path"', '"type": "file"', '"type": "dir"')):
                 jsonschema.validate(result, contract)
         except ImportError:
-            review.append("jsonschema unavailable; only top-level fields checked")
+            review.append("Used built-in recursive checks; jsonschema unavailable")
         except Exception as exc:
-            errors.append(str(exc)[:500])
+            if type(exc).__name__ == "SchemaError":
+                review.append("Nonstandard schema; used built-in recursive checks")
+            else:
+                errors.append(str(exc)[:500])
     reports = {}
     for key in ("evidence", "audit", "render"):
         path = root / (key + ".json")
@@ -97,6 +62,8 @@ def verify(casefile, root):
             review.append(f"No {path.name}; inspect alternative records or mark partial")
             continue
         r = reports[key] = strict(path)
+        if key == "audit" and r.get("contract_check", {}).get("sha256"):
+            match(root, "result.json", r["contract_check"]["sha256"], errors)
         if key != "render" and r.get("case_id") != case.get("case_id"):
             errors.append(f"Case mismatch in {key}")
         if r.get("status") == "failed":
@@ -108,7 +75,10 @@ def verify(casefile, root):
         errors.append("Deck versions differ across reports")
     if "evidence" in reports:
         e = reports["evidence"]
-        match(root, e["plan"].get("deck", "presentation.pptx"), e["deck_sha256"], errors)
+        if e.get("deck_sha256"):
+            match(root, e.get("plan", {}).get("deck", "presentation.pptx"), e["deck_sha256"], errors)
+        else:
+            review.append("No editable deck hash recorded in evidence")
     if "render" in reports and (reports["render"].get("status") != "failed" or reports["render"].get("pdf")):
         r = reports["render"]
         if r.get("pdf"):
@@ -118,7 +88,7 @@ def verify(casefile, root):
         if r.get("status") != "failed" and (
                 not r.get("slides") or len(r["pages"]) != r["slides"] or r["slides"] != r.get("page_count")):
             errors.append("PDF/preview count differs from slides")
-        for i, page in enumerate(r["pages"], 1):
+        for i, page in enumerate(r.get("pages", []), 1):
             if page["page"] != i:
                 errors.append(f"Incorrect preview order at {i}")
             if page.get("preview"):

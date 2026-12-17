@@ -1,4 +1,4 @@
-# 学术 PPT 模板与格式适配 · Python 依赖
+# 学术 PPT 模板与格式适配 v2 · Python 3.9+
 # 说明：详见 references/usage.md、references/render.md；本地实测 Python 3.12。
 python-pptx==1.0.2
 Pillow>=9
@@ -6,6 +6,9 @@ pypdf>=4,<7
 pdfplumber>=0.10,<1
 # python-pptx 的依赖；脚本也直接用 lxml 解析 OOXML
 lxml>=4.9
+XlsxWriter>=3.0
+# 系统依赖按环境选择 LibreOffice Impress、PowerPoint 或获准的 Office 导出器。
+# Poppler 与 fontconfig 的配置见 references/render.md 和 references/guard.md。
 # 可选：PDF 渲染/读取、JSON Schema 校验
 PyMuPDF>=1.23
 jsonschema>=4.18
