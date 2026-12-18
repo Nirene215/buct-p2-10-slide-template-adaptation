@@ -15,6 +15,29 @@ import xml.etree.ElementTree as ET
 from zipfile import ZipFile
 
 
+POWERSHELL_EXPORT = r'''# Explicitly selected Windows export. No profile, no macros, no edits to the source.
+param([Parameter(Mandatory=$true)][string]$Deck, [Parameter(Mandatory=$true)][string]$Pdf)
+$ErrorActionPreference = 'Stop'
+if (Test-Path -LiteralPath $Pdf) { throw 'Export needs a fresh target' }
+$app = New-Object -ComObject PowerPoint.Application
+$pres = $null
+$prior = $app.AutomationSecurity
+try {
+    $app.AutomationSecurity = 3
+    $pres = $app.Presentations.Open((Resolve-Path -LiteralPath $Deck).Path, -1, 0, 0)
+    Write-Output ("PowerPoint " + $app.Version)
+    $pres.SaveAs($Pdf, 32)
+} finally {
+    $app.AutomationSecurity = $prior
+    if ($null -ne $pres) {
+        $pres.Close()
+        [void][Runtime.InteropServices.Marshal]::ReleaseComObject($pres)
+    }
+    [void][Runtime.InteropServices.Marshal]::ReleaseComObject($app)
+}
+'''
+
+
 def find_office():
     paths = [shutil.which(n) for n in ("soffice", "libreoffice")]
     paths += ["/usr/lib/libreoffice/program/soffice", "/usr/local/bin/soffice",
@@ -321,7 +344,8 @@ def render(args, report, temp):
         shell = shutil.which("pwsh.exe") or shutil.which("powershell.exe")
         if os.name != "nt" or not shell:
             raise OSError("PowerPoint export requires Windows PowerShell with Office installed")
-        script = Path(__file__).resolve().with_name("export.ps1")
+        script = temp / "export-windowless.ps1"
+        script.write_text(POWERSHELL_EXPORT, encoding="utf-8-sig")
         report["engine"] = run([shell, "-NoProfile", "-NonInteractive", "-WindowStyle",
                               "Hidden", "-File", script, str(src), str(pdf)]).strip()
     elif getattr(args, "renderer_args", None):
