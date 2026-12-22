@@ -6,7 +6,10 @@ import os
 import tempfile
 import zipfile
 
-VERSION = "2.0.0"
+from pptx.opc.constants import CONTENT_TYPE as CT
+from pptx.package import Package
+
+VERSION = "1.0.0"
 
 
 def read_json(path):
@@ -31,8 +34,6 @@ def digest(path):
 
 
 def open_deck(path):
-    from pptx.opc.constants import CONTENT_TYPE as CT
-    from pptx.package import Package
     with zipfile.ZipFile(path) as z:
         if any(n.lower().endswith("vbaproject.bin") for n in z.namelist()):
             raise ValueError("Macro-enabled input is unsupported")

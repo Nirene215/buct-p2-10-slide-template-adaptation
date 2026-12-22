@@ -17,7 +17,6 @@ from common import VERSION, digest, load, open_deck, save_json
 from compose import (bind, check_text, drop, geometry, idx, inches,
                      put_text, slots, style_for, text_shape)
 from native import transplant
-from layout_guard import repair
 
 
 def remove_examples(prs):
@@ -232,21 +231,17 @@ def compose(plan, paths):
             layout = prs.slide_masters[m].slide_layouts[l]
             slide = prs.slides.add_slide(layout)
             used, issues, objects = set(), [], []
-            page_blocks = list(blocks(plan, page, n))
-            for b in page_blocks:
+            for b in blocks(plan, page, n):
                 objects.append(place(slide, b, used, plan, paths, source, issues))
             for ph in list(slide.placeholders):
                 if idx(ph) not in used:
                     drop(ph)
-            changes = repair(slide, plan, page, inches((prs.slide_width, prs.slide_height)),
-                             objects, page_blocks, issues)
             if page.get("notes"):
                 frame = slide.notes_slide.notes_text_frame
                 if frame is None:
                     raise ValueError("Template has no usable notes body")
                 frame.text = page["notes"]
-            records.append(dict(page=n, layout_name=layout.name, objects=objects, warnings=issues,
-                                repairs=changes))
+            records.append(dict(page=n, layout_name=layout.name, objects=objects, warnings=issues))
         except Exception as exc:
             raise ValueError(f"Slide {n} ({page.get('layout')}): {exc}") from exc
     refresh_metadata(prs)
