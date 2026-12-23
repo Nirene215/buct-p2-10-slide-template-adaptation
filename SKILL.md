@@ -3,7 +3,7 @@ name: academic-template-adapter
 description: 将科研论文、图表或既有学术汇报迁入指定 PowerPoint 模板，继承真实母版和版式，保留可编辑对象、逐页来源与备注，并核对 PDF 和 PNG 导出。用于论文套版、起始稿改版、跨页一致性与版式修复。
 ---
 
-# 学术 PPT 模板与格式适配 · v3
+# 学术 PPT 模板与格式适配 · v4
 
 把原始证据、起始稿对象和目标占位符按页配对。交付能继续编辑的成稿、真实导出、来源与变更记录。先满足本轮任务的受众、时长、页数、语言、文件名、原稿保留和证据范围限制。
 
@@ -33,15 +33,19 @@ python -B "$S/inspect_inputs.py" "$W/scan" /input/paper.pdf /input/target.pptx /
 
 ## 编排与生成
 
-按 [计划字段和排版规则](references/plan.md) 写 `/app/work/plan.json`。真实母版和版式按零基 `M:L` 选择，用 idx 承接标题和内容。对照模板样页确认版心、主题字体、颜色、页脚和禁放区。样板页上的装饰不一定来自母版，必要时按授权另迁。优先保留原生图表、表格和可编辑文字。图片等比放入容器，保留图例、刻度和比例尺。禁止用整页截图交付。
+按[计划规则](references/plan.md)写 `/app/work/plan.json`。按零基 `M:L` 选真实母版和版式。每页至少绑定一个承载内容的占位符 idx，封面、章节和结束页优先用[模板专用版式](references/template.md)。核对样页、主题字体和颜色、标志、页脚、动态页码与禁放区。保留原生图表、表格和可编辑文字。图片等比放入容器，保留坐标轴、图例和比例尺。禁止用整页截图交付。
+
+**先标明禁改范围。** 计划、页或块加 `"locked":true` 可锁定，页或全稿用 `"notes_locked":true` 保留备注。显式关闭豁免页的页脚和页码。仅当原文与任务允许时，才在计划中指定可移入备注的段落、备选短标题或表格节选的行列及依据。未标明可删的证据不得随意缩写。
 
 ```sh
 python -B "$S/build.py" "$W/plan.json" "$O"
 python -B "$S/audit.py" "$W/plan.json" "$O"
+python -B "$S/repair.py" "$W/plan.json" "$O"
 python -B "$S/render.py" "$O/presentation.pptx" "$O" --timeout 120
 ```
 
-- build 默认写 presentation.pptx、evidence.json、audit.json。若用 deck 自定义文件名，后续命令同步调整。检查 audit 的 errors 及 review，全册核页数、时长、映射、母版链、占位符、备注、文字和图表。失效的图源先查原文、原稿嵌入资源及可核数据，不得补造。
+- build 默认写 presentation.pptx、evidence.json、audit.json 和 template_trace.json。若用 deck 自定义文件名，后续命令同步调整。遇到 errors 先修计划再重建。读 audit.content 逐页核对[数字、单位、图号和讲稿](references/content.md)。盲图不得当作实验数据。缺失来源先回查原论文、原稿与原始数据。
+- 按[安全修复与复跑](references/repair.md)运行 repair。它只在临时副本试改，重开审计后更新通过的工作稿。标题、正文、图注的最低字号分别是 20、12、10 pt。检查 fixes.json 中每次改动的前后度量、退回理由和未决项。采用修改后，以 `plan_file` 标明的修订计划继续工作，原计划保留。无改动时仍会出具修复记录。
 - 看 [导出与纠偏](references/render.md)，按 render.json 对应到 **每一张** 预览。核对图表可读性、字体、对齐、负号、图注、页码、重叠、遗漏和空白页。溢出先删冗词、移细节至备注、换同主题版式或重分空间。在任务允许时才拆页或下调一档字号，不能靠缩成小字过关。按页记下偏差、处理和复查结果。修改后重新生成并导出同一版。
 - 缺模板或必需起始稿时不能声称套版或改稿完成。保留能核对的提纲、映射和已完成部分。导出失败保留可编辑稿和日志。区分材料缺失、证据不足和运行失败，说明影响页及未验证事项。
 
@@ -49,7 +53,7 @@ python -B "$S/render.py" "$O/presentation.pptx" "$O" --timeout 120
 
 1. 先查 audit.json 顶层与每页的 errors。若模板链、页数、占位符、图表数据、文件摘要或备注不符，回到原文和计划解决。不要直接改成稿绕过检查。
 2. 用 deviations 的 page、shape 定位到 pages 中的实际对象，按 code、evidence、suggestion 复查。对照[只读审计说明](references/guard.md)核实主题字体和颜色、样页、页脚标志、动态页码、边距、禁放区、字号、行距与跨页一致性。迁移对象检查原稿授权及可编辑性。
-3. 溢出、遮挡、图像分辨率和裁切属于风险提示。对读实际预览，确认文字和坐标轴后修订计划。记录误报依据。改动后重新 build、audit、render、finish，旧版本的确认不能沿用。
+3. 溢出、遮挡、图像分辨率和裁切属于风险提示。核对实际预览和阅读顺序，确认文字和坐标轴后修订计划。记录误报依据。每次修改后重新生成、审计、修复、导出和预检，旧版本的确认不能沿用。
 4. 没有 LibreOffice 时可将同版成稿从可用的 Office 工具导成 PDF，执行 `python -B "$S/render.py" "$O/presentation.pptx" "$O" --pdf "$W/export.pdf"`。逐页核对导出来源及预览。导出失败仍运行 finish，保留 partial、成稿和失败原因。旧 PDF、空图和拼出的预览均不能替代真实导出。
 
 ## 收尾

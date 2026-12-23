@@ -1,4 +1,4 @@
-# 使用与维护 · v3
+# 使用与维护 · v4
 
 本技能由 Agent 负责研读材料、确定论证、编写计划及复核结构化结果。命令行工具负责清点、套版、复查和导出，不会自行从文件名猜测科学内容。平台将 submission 目录内容安装到 `/skills/weekly-skill`，本地运行时下文的 S 指向包含 SKILL.md 的实际目录。脚本不依赖当前工作目录中的私人文件。
 
@@ -34,6 +34,7 @@ python -B "$S/scripts/finish.py" "$D/in/case.json" "$D/out" --prepare
 python -B "$S/scripts/inspect_inputs.py" "$D/work" "$D/in/note.txt" "$D/in/target.pptx" "$D/in/start.pptx"
 python -B "$S/scripts/build.py" "$D/in/plan.json" "$D/out"
 python -B "$S/scripts/audit.py" "$D/in/plan.json" "$D/out"
+python -B "$S/scripts/repair.py" "$D/in/plan.json" "$D/out"
 python -B "$S/scripts/render.py" "$D/out/presentation.pptx" "$D/out"
 python -B "$S/scripts/finish.py" "$D/in/case.json" "$D/out" --write
 python -B "$S/scripts/finish.py" "$D/in/case.json" "$D/out" --check
@@ -41,7 +42,7 @@ python -B "$S/scripts/finish.py" "$D/in/case.json" "$D/out" --check
 
 无 LibreOffice 时，使用已有 Office 工具导出当前版本，再执行 `python -B "$S/scripts/render.py" "$D/out/presentation.pptx" "$D/out" --pdf "$D/export.pdf"`。实际任务应按 [输入说明](inputs.md) 全读材料及模板，再写自己的 [编排计划](plan.md)。最后按 [渲染说明](render.md) 查看所有页面。
 
-示意输出（假设完成导出，尚待目检，并非正式结果）如下。
+以下为完成导出、尚待目检时的合成示例目录。
 
 ```text
 out/
@@ -51,6 +52,8 @@ out/
   previews/page-002.png
   evidence.json
   audit.json
+  template_trace.json
+  fixes.json
   render.json
   mapping.json
   changes.json
@@ -61,12 +64,12 @@ out/
   result.json
 ```
 
-先读[任务约束](checks.md)和[版式审计](guard.md)。独立运行 audit 只更新 audit.json。finish 根据计划和实际报告生成逐页映射、修改记录、讲稿和[结构化结果](contract.md)。预检会检查交付文件、页序与版本，缺少真实 PDF 或 PNG 时保留成稿和异常，返回部分结果。检查出错时命令返回非零，只有待复核项时也可能返回零并标记 partial。
+先读[任务约束](checks.md)和[版式审计](guard.md)。独立运行 audit 更新 audit.json 和 template_trace.json。运行[修复器](repair.md)后，请在 fixes.json 检查最终计划文件名、应用的修改、撤回的修改和剩余问题。若使用外部 PDF，导入后重新运行两条 finish 命令。finish 根据计划和实际报告生成逐页映射、修改记录、讲稿和[结构化结果](contract.md)。预检会检查交付文件、页序与版本，缺少真实 PDF 或 PNG 时保留成稿和异常，返回部分结果。检查出错时命令返回非零，只有待复核项时也可能返回零并标记 partial。
 
 在真实案例中将示例 case.json 和 task.md 换成本轮原件。工作区和输出目录按案例隔离。每份计划中应填写完整来源和备注。可预先用 deck 指定主文件名。文件名映射支持单一同版 PPTX、PDF、按页码命名的 PNG、讲稿和常见 CSV/TSV 映射表。多种不同版本或难以判断用途的附件需按原要求单独制作。请在专用输出目录运行，工具会刷新同名预检报告。手工修改的 mapping.json、changes.json 和 notes.md 如与计划冲突，会保留原件并报告差异。已有手写 result 默认只读，显式重写时保留带旧摘要的备份。备份移到工作区保存。
 
 ## 复跑和维护
 
-保留计划、输入文件标识和 SHA-256、素材生成参数、导出工具和字体环境。evidence.json 的 plan 可还原为工作区 plan.json，保持其相对目录关系或更新路径并记录。audit.json 给出逐页继承链、实际形状、检查偏差和版本。render.json 给出真实页面与文件摘要。若限制额外附件，按合同将相关记录整合到允许的位置，不能使最终路径失效。
+保留计划、输入文件标识和 SHA-256、素材生成参数、导出工具和字体环境。evidence.json 的 plan 可还原为工作区的有效计划，修复前的计划单独保留，保持其相对目录关系或更新路径并记录。audit.json 给出逐页继承链、实际形状、检查偏差和版本。render.json 给出真实页面与文件摘要。若限制额外附件，按合同将相关记录整合到允许的位置，不能使最终路径失效。
 
 更改模板、依赖或规则后，用示例核查样板页已移除、两个目标版式、原生图表及数据、演讲备注和页数。将副本中的 idx 改成不存在的值应定位到该页，改错页数应触发结构错误。重新导出并查看实际预览。若平台提供等条件对照，可核对经确认的错页数、修订轮次、迁移对象覆盖和实际用时。无对照时只报告本轮记录。

@@ -42,7 +42,8 @@ GROUPS = {
     "seconds": "talk_seconds speaking_seconds",
 }
 ALIASES = {alias: k for k, names in GROUPS.items() for alias in names.split()}
-FILES = {"deck", "pdf", "mapping", "changes", "evidence", "audit", "render", "review", "requirements", "notes"}
+FILES = {"deck", "pdf", "mapping", "changes", "evidence", "audit", "render", "review", "requirements", "notes",
+         "fixes", "template_trace"}
 META = {"required", "required_files", "required_keys", "required_fields", "fields", "properties",
         "additionalProperties", "description", "title", "$schema", "$defs", "type", "items",
         "optional", "optional_fields", "version", "format", "notes", "instructions"}
@@ -439,7 +440,7 @@ def complete(case, out, values, overrides=None):
     open_root = root.get("additionalProperties", True) is True
     if open_root:
         for k in ("status", "deck", "pdf", "previews", "sources", "uncertainty", "changes",
-                  "evidence", "exceptions", "checks"):
+                  "evidence", "exceptions", "checks", "fixes", "template_trace"):
             if k in values and values[k] is not None and not any(canonical(x) == k for x in props):
                 props.setdefault(k, {})
     props.setdefault("case_id", {})
