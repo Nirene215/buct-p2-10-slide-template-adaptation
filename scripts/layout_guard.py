@@ -238,8 +238,7 @@ def media_check(s, block, canvas, start, warn):
         if source_box and min(source_box[2:]) > 0:
             ratio = source_box[2]/source_box[3]
             data["source_aspect"] = round(ratio, 4)
-            if abs(data["aspect"]/ratio - 1) > .01 and not (
-                    block.get("contain_visible") and s._element.tag == qn("p:pic")):
+            if abs(data["aspect"]/ratio - 1) > .01:
                 warn("aspect_drift", data.copy(), "Restore the source ratio, then inspect its plot area.")
     if s.has_chart:
         graph = s.chart.part._element
@@ -575,8 +574,6 @@ def analyze_layouts(plan, template, prs, pages, evidence, start, canvas, blocks,
     if isinstance(overrides, dict):
         floors.update({k: v for k, v in overrides.items() if type(v) in (int, float)
                        and v > 0 and math.isfinite(v)})
-    for role, minimum in {"title": 20, "body": 12, "caption": 10, "table": 12}.items():
-        floors[role] = max(minimum, floors[role])
     for row, step, slide, rec in zip(pages, plan["slides"], prs.slides, evidence["pages"]):
         def issue(code, detail, advice, sid=None):
             finding(row, deviations, code, detail, advice, sid)

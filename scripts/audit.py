@@ -327,38 +327,13 @@ def audit(plan, files, path, evidence):
         review.append(f"Layout audit incomplete: {type(exc).__name__}: {exc}")
         deviations.append(dict(page=None, shape=None, code="layout_audit_incomplete",
             evidence=review[-1], suggestion="Review template inheritance and page geometry manually."))
-    # Keep the v3 report even when a supplemental inspector cannot measure a page.
-    if extra["templates"]:
-        for module, name in (("template_checks", "template_trace"), ("content_checks", "content")):
-            try:
-                data = __import__(module).analyze(plan, files, prs, pages, evidence, start)
-                json.dumps(data, allow_nan=False)
-                extra[name] = data
-                for d in data["findings"]:
-                    n = d["page"]
-                    dest = pages[n-1]["review"] if n and 1 <= n <= len(pages) else review
-                    dest.append(d["code"] + (f" #{d['shape']}" if d.get("shape") else ""))
-                    deviations.append(d)
-            except Exception as exc:
-                reason = f"{name} incomplete: {type(exc).__name__}: {exc}"
-                review.append(reason)
-                deviations.append(dict(page=None, shape=None, code=name+"_incomplete", evidence=reason,
-                                       suggestion="Resolve the inspector failure before delivery."))
     status = ("failed" if errors or any(p["errors"] for p in pages) else
               "review" if review or any(p["review"] for p in pages) else "ok")
-    return dict(status=status, scope="OOXML, plan and local source checks", version=VERSION, audit_version=4,
+    return dict(status=status, scope="OOXML and declared plan only", version=VERSION,
                 python=platform.python_version(), python_pptx=pptx.__version__, case_id=plan.get("case_id"),
                 deck_sha256=sha, canvas_inches=dims, slides=count, seconds=total, source_pages=start_count,
                 mapped=sorted(covered), errors=errors, review=review, pages=pages,
                 deviations=deviations, **extra)
-
-
-def save_report(out, report):
-    trace = dict(report.get("template_trace") or {"pages": [], "incomplete": True})
-    trace.update(deck_sha256=report["deck_sha256"], case_id=report["case_id"],
-                 chains=[{"page": p["page"], "layout": p["layout"], **p["chain"]} for p in report["pages"]])
-    save_json(out / "template_trace.json", trace)
-    save_json(out / "audit.json", report)
 
 
 if __name__ == "__main__":
@@ -368,7 +343,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     plan, paths, deck = load(args.plan, args.output)
     report = audit(plan, paths, deck, read_json(deck.parent / "evidence.json"))
-    save_report(deck.parent, report)
+    save_json(deck.parent / "audit.json", report)
     for p in [report, *report["pages"]]:
         for k in ("errors", "review"):
             for item in p[k]:

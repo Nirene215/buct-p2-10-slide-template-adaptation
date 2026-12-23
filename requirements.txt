@@ -1,4 +1,4 @@
-# academic-template-adapter v4. Tested with Python 3.12. Python 3.9+ syntax.
+# academic-template-adapter v3. Tested with Python 3.12. Python 3.9+ syntax.
 python-pptx==1.0.2
 Pillow>=9
 lxml>=4.9

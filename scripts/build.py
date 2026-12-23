@@ -199,22 +199,6 @@ def place(slide, b, used, plan, paths, source, warnings):
             shape = put_chart(slide, box, b[kind], style)
         else:
             shape = transplant(src, sid, slide, box)
-            if b.get("contain_visible") and shape._element.tag.endswith("}pic"):
-                # An opt-in repair for already-distorted source frames. Preserve crop and bytes.
-                from pptx.oxml.ns import qn
-                from PIL import Image
-                from io import BytesIO
-                rid = shape._element.xpath("./p:blipFill/a:blip")[0].get(qn("r:embed"))
-                with Image.open(BytesIO(slide.part.related_part(rid).blob)) as im:
-                    w, h = im.size
-                w *= 1 - shape.crop_left - shape.crop_right
-                h *= 1 - shape.crop_top - shape.crop_bottom
-                if min(w, h) <= 0 or shape.rotation:
-                    raise ValueError("Cannot safely contain rotated or invalid crop")
-                scale = min(box[2]/w, box[3]/h)
-                shape.width, shape.height = round(scale*w), round(scale*h)
-                shape.left = box[0] + (box[2]-shape.width)//2
-                shape.top = box[1] + (box[3]-shape.height)//2
         bind(shape, ph)
     if b.get("alt"):
         shape._element.xpath("./*/p:cNvPr")[0].set("descr", b["alt"])
@@ -265,7 +249,7 @@ def compose(plan, paths):
 
 
 def build(plan_path, outdir):
-    from audit import audit, save_report
+    from audit import audit
     plan, files, dest = load(plan_path, outdir)
     dest.parent.mkdir(exist_ok=True, parents=True)
     inputs = {k: {"path": str(p), "sha256": digest(p)} for k, p in files.items()}
@@ -280,7 +264,7 @@ def build(plan_path, outdir):
         report = audit(plan, files, temp, evidence)
         os.replace(temp, dest)
     save_json(dest.parent / "evidence.json", evidence)
-    save_report(dest.parent, report)
+    save_json(dest.parent / "audit.json", report)
     print(f"{dest}  {len(records)} slides  {report['status']}. Check audit.json before rendering.")
     return 1 if report["status"] == "failed" else 0
 

@@ -76,25 +76,6 @@ def record(out, case):
         elif data.get("status") == "review" and not any(k.startswith(key) for k in pending):
             pending[key] = ["Check report"]
     ev, audit, render = [reports[k] for k in ("evidence", "audit", "render")]
-    for key in ("template_trace", "fixes"):
-        name = key + ".json"
-        if not (out / name).exists() and not (key == "template_trace" and audit.get("audit_version") == 4):
-            continue
-        issue = inspect_file(out, name)
-        data = {} if issue else strict(out / name)
-        if (issue or not isinstance(data, dict) or data.get("deck_sha256") != ev.get("deck_sha256")
-                or data.get("case_id") != case.get("case_id")):
-            failures.append(f"{name}: {issue or 'report version mismatch'}")
-            continue
-        if key == "template_trace" and (data.get("incomplete") or
-                data.get("pages") != audit.get("template_trace", {}).get("pages")):
-            failures.append("Incomplete or inconsistent template trace")
-        if key == "fixes" and data.get("plan_sha256") != ev.get("plan_sha256"):
-            failures.append("Repair log does not match final plan")
-        if key == "fixes" and data.get("rejected"):
-            pending["repair"] = data["rejected"]
-        catalog[key] = name
-        reports[key] = data
 
     def matches(name, expected):
         problem = inspect_file(out, name)
